@@ -225,8 +225,8 @@ textarea.finput{text-align:left;padding:12px 0;min-height:88px;resize:none;line-
 <div id="s-patients" class="screen active">
   <div class="navbar">
     <div class="nbc">
-      <button class="nb-btn" onclick="A.go('stats')" title="Estadísticas">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="17" y="3" width="4" height="17" rx="1"/></svg>
+      <button class="nb-btn" onclick="A.go('historial')" title="Historial">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
       </button>
       <div class="nb-title">Bitácora Médica</div>
       <button class="nb-btn" onclick="A.globalMenu()" title="Menú">
@@ -236,6 +236,21 @@ textarea.finput{text-align:left;padding:12px 0;min-height:88px;resize:none;line-
   </div>
   <div class="sbody" id="list-body"></div>
   <button class="fab" onclick="A.openPatientForm(null)">+</button>
+</div>
+
+<!-- ===== HISTORIAL ===== -->
+<div id="s-historial" class="screen">
+  <div class="navbar">
+    <div class="nbc">
+      <button class="nb-btn" onclick="A.back()">
+        <svg width="9" height="15" viewBox="0 0 9 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1L1 7.5L8 14"/></svg>
+        Atrás
+      </button>
+      <div class="nb-title">Historial</div>
+      <div style="min-width:44px"></div>
+    </div>
+  </div>
+  <div class="sbody" id="historial-body"></div>
 </div>
 
 <!-- ===== STATISTICS ===== -->
@@ -497,11 +512,12 @@ const A = {
     this.stack.push(screen);
     const el=document.getElementById(`s-${screen}`);
     if (el) { el.classList.remove('active','prev'); el.style.transform='translateX(100%)'; }
-    if (screen==='pform')   { this.ePt=params.pt||null; this.renderPForm(); }
-    if (screen==='pdetail') { this.pid=params.pid; this.renderPDetail(); }
-    if (screen==='vform')   { this.eVt=params.vt||null; this.renderVForm(); }
-    if (screen==='vdetail') { this.vid=params.vid; this.renderVDetail(); }
-    if (screen==='stats')   { this.renderStats(); }
+    if (screen==='pform')     { this.ePt=params.pt||null; this.renderPForm(); }
+    if (screen==='pdetail')   { this.pid=params.pid; this.renderPDetail(); }
+    if (screen==='vform')     { this.eVt=params.vt||null; this.renderVForm(); }
+    if (screen==='vdetail')   { this.vid=params.vid; this.renderVDetail(); }
+    if (screen==='stats')     { this.renderStats(); }
+    if (screen==='historial') { this.renderHistorial(); }
     requestAnimationFrame(() => {
       if (el) el.style.transform='';
       requestAnimationFrame(() => { document.getElementById(`s-${screen}`)?.classList.add('active'); });
@@ -515,10 +531,11 @@ const A = {
     if (el) { el.classList.remove('active'); setTimeout(()=>{el.classList.remove('prev');el.style.transform='';},400); }
     const prev=this.stack[this.stack.length-1];
     document.getElementById(`s-${prev}`)?.classList.remove('prev');
-    if (prev==='patients') this.renderList();
-    if (prev==='pdetail')  this.renderPDetail();
-    if (prev==='vdetail')  this.renderVDetail();
-    if (prev==='stats')    this.renderStats();
+    if (prev==='patients')  this.renderList();
+    if (prev==='pdetail')   this.renderPDetail();
+    if (prev==='vdetail')   this.renderVDetail();
+    if (prev==='stats')     this.renderStats();
+    if (prev==='historial') this.renderHistorial();
   },
 
   // ── RENDER: LIST ──
@@ -1541,6 +1558,7 @@ const A = {
 
   globalMenu() {
     this._sActs=[
+      {label:'📋 Historial de consultas', fn:()=>this.go('historial')},
       {label:'Estadísticas', fn:()=>this.go('stats')},
       {label:'🔄 Buscar actualización', fn:()=>this.forceUpdate()},
       {label:'Respaldos ↕', fn:()=>this.backupMenu()},
@@ -1872,6 +1890,90 @@ ${placemarks.join('\n')}
     if (navigator.canShare&&navigator.canShare({files:[file]})) {
       navigator.share({files:[file],title:fname}).catch(()=>this._download(blob,fname));
     } else { this._download(blob,fname); }
+  },
+
+  // ── RENDER: HISTORIAL ──
+  renderHistorial() {
+    // Collect all visits from all patients, tagged with patient info
+    const all = [];
+    this.patients.forEach(p => {
+      (p.visits||[]).forEach(v => {
+        all.push({v, p});
+      });
+    });
+
+    if (!all.length) {
+      document.getElementById('historial-body').innerHTML=
+        `<div class="empty"><div class="empty-ico">📋</div><div class="empty-t">Sin consultas</div><div class="empty-s">Aquí aparecerán todas las consultas en orden cronológico</div></div>`;
+      return;
+    }
+
+    // Sort newest first
+    all.sort((a,b) => (b.v.date||'').localeCompare(a.v.date||'') || (b.v.createdAt||'').localeCompare(a.v.createdAt||''));
+
+    const todayStr = today();
+    const yesterdayStr = new Date(Date.now()-86400000).toISOString().slice(0,10);
+    const weekAgo = new Date(Date.now()-7*86400000).toISOString().slice(0,10);
+    const monthAgo = new Date(Date.now()-30*86400000).toISOString().slice(0,10);
+
+    function groupLabel(dateStr) {
+      if (!dateStr) return 'Sin fecha';
+      if (dateStr === todayStr) return 'Hoy';
+      if (dateStr === yesterdayStr) return 'Ayer';
+      if (dateStr > weekAgo) return 'Esta semana';
+      if (dateStr > monthAgo) return 'Este mes';
+      const [y,m] = dateStr.split('-');
+      return `${MO[+m-1]} ${y}`;
+    }
+
+    // Group by date label
+    const groups = [];
+    let curLabel = null, curItems = [];
+    all.forEach(item => {
+      const lbl = groupLabel(item.v.date);
+      if (lbl !== curLabel) {
+        if (curLabel !== null) groups.push({label:curLabel, items:curItems});
+        curLabel = lbl; curItems = [];
+      }
+      curItems.push(item);
+    });
+    if (curItems.length) groups.push({label:curLabel, items:curItems});
+
+    let h = `<div style="padding-bottom:8px">`;
+    groups.forEach(g => {
+      h += `<div class="sec-hdr">${esc(g.label)}</div><div class="card">`;
+      g.items.forEach(({v, p}) => {
+        const dStr = v.date || '';
+        const [dy,dm,dd] = dStr.split('-');
+        const dayNum = dd ? +dd : '—';
+        const monStr = dm ? MO[+dm-1] : '';
+        const diags = (v.diagnoses||[]);
+        const diagTxt = diags.length ? diags.slice(0,2).join(', ')+(diags.length>2?' +'+( diags.length-2):'') : '';
+        const vitals = [];
+        if (v.bpSystolic && v.bpDiastolic) vitals.push(`${v.bpSystolic}/${v.bpDiastolic}`);
+        if (v.weight) vitals.push(`${v.weight}kg`);
+        if (v.glucosaAyuno) vitals.push(`Glu ${v.glucosaAyuno}`);
+        h += `<div class="visit-row" onclick="A._histGoVisit('${p.id}','${v.id}')">
+          <div class="vdate"><div class="vday">${dayNum}</div><div class="vmon">${monStr}</div></div>
+          <div class="vcontent">
+            <div class="vtitle">${esc(p.name)}</div>
+            ${diagTxt?`<div class="vnotes" style="margin-top:2px;font-size:14px;color:var(--text)">${esc(diagTxt)}</div>`:''}
+            ${vitals.length?`<div class="vchips">${vitals.map(c=>`<span class="chip">${esc(c)}</span>`).join('')}</div>`:''}
+            ${v.notes?`<div class="vnotes">${esc(v.notes)}</div>`:''}
+          </div>
+          <svg width="9" height="15" viewBox="0 0 9 15" fill="none" stroke="#C7C7CC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l7 6.5L1 14"/></svg>
+        </div>`;
+      });
+      h += `</div>`;
+    });
+    h += `</div>`;
+    document.getElementById('historial-body').innerHTML = h;
+  },
+
+  _histGoVisit(pid, vid) {
+    this.pid = pid;
+    this.vid = vid;
+    this.go('vdetail', {vid});
   },
 
   init() {
